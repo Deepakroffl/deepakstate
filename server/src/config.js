@@ -11,9 +11,6 @@ const appSecret = required('APP_SECRET');
 if (appSecret.length < 32 || (isProd && appSecret.startsWith('change-me'))) {
   throw new Error('APP_SECRET must be a random string of at least 32 characters');
 }
-if (isProd && !env.SMTP_HOST) {
-  throw new Error('SMTP_HOST is required in production: sign-up verification and password reset depend on email');
-}
 
 export const config = {
   isProd,
