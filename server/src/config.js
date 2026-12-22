@@ -11,6 +11,7 @@ const appSecret = required('APP_SECRET');
 if (appSecret.length < 32 || (isProd && appSecret.startsWith('change-me'))) {
   throw new Error('APP_SECRET must be a random string of at least 32 characters');
 }
+
 export const config = {
   isProd,
   isTest: env.NODE_ENV === 'test',
