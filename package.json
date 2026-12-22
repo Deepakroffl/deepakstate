@@ -17,7 +17,7 @@
     "db:migrate": "npm run db:migrate -w server",
     "db:deploy": "npm run db:deploy -w server",
     "db:seed": "npm run db:seed -w server",
-    "outbox": "npm run outbox -w server",
+    "reset-link": "npm run reset-link -w server --",
     "lint": "eslint .",
     "test": "npm run test -w server && npm run test -w client"
   },

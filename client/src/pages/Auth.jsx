@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { label } from '../lib/format.js';
-import { ActionForm, Field, Input, Notice, Loading, Button } from '../components/ui.jsx';
+import { ActionForm, Field, Input, Notice, Loading } from '../components/ui.jsx';
 
 const Shell = ({ title, children }) => (
   <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center p-4">
@@ -15,70 +15,40 @@ const Email = () => <Field label="Email"><Input type="email" name="email" autoCo
 const NewPassword = () => <Field label="Password" hint="At least 10 characters."><Input type="password" name="password" autoComplete="new-password" minLength={10} required /></Field>;
 const reload = () => window.location.assign('/');
 
+function useSignupOpen() {
+  const [open, setOpen] = useState(null);
+  useEffect(() => { api.get('/auth/signup-open').then((d) => setOpen(d.open)).catch(() => setOpen(false)); }, []);
+  return open;
+}
+
 export function Login() {
-  const [unverified, setUnverified] = useState('');
+  const open = useSignupOpen();
   return (
     <Shell title="Sign in">
-      <ActionForm
-        submit="Sign in" onDone={reload}
-        action={async (v) => {
-          try {
-            return await api.post('/auth/login', v);
-          } catch (e) {
-            if (e.code === 'EMAIL_UNVERIFIED') setUnverified(v.email);
-            throw e;
-          }
-        }}
-      >
+      <ActionForm submit="Sign in" onDone={reload} action={(v) => api.post('/auth/login', v)}>
         <Email />
         <Field label="Password"><Input type="password" name="password" autoComplete="current-password" required /></Field>
       </ActionForm>
-      {unverified && <Resend email={unverified} />}
-      <p className="flex justify-between text-sm"><Link className="link" to="/signup">Create a workspace</Link><Link className="link" to="/forgot">Forgot password?</Link></p>
+      {open && <p className="text-sm"><Link className="link" to="/signup">Create a workspace</Link></p>}
+      <p className="text-sm text-slate-600">Forgot your password? Ask your workspace owner or admin for a reset link.</p>
     </Shell>
   );
 }
 
-function Resend({ email }) {
-  const [message, setMessage] = useState('');
-  return message ? <Notice>{message}</Notice> : <Button small onClick={async () => setMessage((await api.post('/auth/resend-verification', { email })).message)}>Send the verification email again</Button>;
-}
-
 export function Signup() {
-  const [done, setDone] = useState('');
+  const open = useSignupOpen();
   return (
     <Shell title="Create your workspace">
-      {done ? <Notice tone="green">{done}</Notice> : (
-        <ActionForm submit="Create account" action={(v) => api.post('/auth/signup', v)} onDone={(d) => setDone(d.message)}>
+      {open === null && <Loading />}
+      {open === false && <Notice tone="amber">Sign-up is closed. Ask your workspace owner for an invitation.</Notice>}
+      {open && (
+        <ActionForm submit="Create account" action={(v) => api.post('/auth/signup', v)} onDone={reload}>
           <Field label="Your name"><Input name="name" autoComplete="name" required minLength={2} /></Field>
           <Field label="Company or team name"><Input name="workspaceName" required minLength={2} /></Field>
           <Email />
           <NewPassword />
         </ActionForm>
       )}
-      <p className="text-sm"><Link className="link" to="/login">Back to sign in</Link></p>
-    </Shell>
-  );
-}
-
-export function Verify() {
-  const [token] = useState(hashToken);
-  const [done, setDone] = useState('');
-  return (
-    <Shell title="Verify your email">
-      {done ? <Notice tone="green">{done}</Notice> : token
-        ? <ActionForm submit="Verify email" action={() => api.post('/auth/verify', { token })} onDone={(d) => setDone(d.message)} />
-        : <Notice tone="red">This link is incomplete.</Notice>}
-      <p className="text-sm"><Link className="link" to="/login">Go to sign in</Link></p>
-    </Shell>
-  );
-}
-
-export function Forgot() {
-  const [done, setDone] = useState('');
-  return (
-    <Shell title="Reset your password">
-      {done ? <Notice>{done}</Notice> : <ActionForm submit="Send reset link" action={(v) => api.post('/auth/forgot', v)} onDone={(d) => setDone(d.message)}><Email /></ActionForm>}
       <p className="text-sm"><Link className="link" to="/login">Back to sign in</Link></p>
     </Shell>
   );

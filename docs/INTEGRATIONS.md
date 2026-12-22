@@ -28,8 +28,5 @@ The script has not been run against a live Google account; test it with one row 
 ## Meta / Google lead forms
 No native connector is built. Native ones need a Meta app with the `leads_retrieval` permission, a page access token and webhook verification, or a Google Ads lead-form webhook key. Until then, route leads through an automation tool (or a sheet) that calls the API above. Google Ads' webhook cannot set custom headers or send this body format, so it needs such a tool in between.
 
-## Email (SMTP)
-Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` and restart both processes. Configure SPF/DKIM for your sending domain.
-
 ## Browser push
 Run `npx web-push generate-vapid-keys`, set the three `VAPID_*` variables, restart. Push needs HTTPS (or localhost). Each user opts in per browser under Settings.

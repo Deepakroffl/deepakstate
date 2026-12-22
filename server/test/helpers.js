@@ -1,5 +1,3 @@
-import { readdir, readFile } from 'node:fs/promises';
-import path from 'node:path';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/db.js';
@@ -32,32 +30,23 @@ export async function client(target = app) {
   };
 }
 
-export async function emailToken(to) {
-  const dir = process.env.OUTBOX_DIR;
-  for (const f of (await readdir(dir)).sort().reverse()) {
-    const m = JSON.parse(await readFile(path.join(dir, f), 'utf8'));
-    const token = /#token=([\w-]+)/.exec(m.text)?.[1];
-    if (m.to === to && token) return token;
-  }
-  throw new Error(`no email for ${to}`);
-}
+export const tokenFrom = (url) => /#token=([\w-]+)/.exec(url)[1];
 
-/** Signs up an owner, verifies the address and signs in. */
+/** Signs up an owner, which also signs them in. */
 export async function newWorkspace() {
   const email = `${unique('owner')}@example.com`;
   const c = await client();
   await c.post('/auth/signup', { name: 'Owner Person', email, password: PASSWORD, workspaceName: unique('ws') }).expect(201);
-  await c.post('/auth/verify', { token: await emailToken(email) }).expect(200);
-  await c.login(email);
+  await c.refresh();
   const me = (await c.get('/auth/me').expect(200)).body;
   return { c, email, me, workspaceId: me.workspace.id, userId: me.user.id };
 }
 
 export async function invite(owner, role, projectIds = []) {
   const email = `${unique(role.toLowerCase())}@example.com`;
-  await owner.c.post('/team/invitations', { email, role, projectIds }).expect(201);
+  const sent = (await owner.c.post('/team/invitations', { email, role, projectIds }).expect(201)).body;
   const c = await client();
-  await c.post('/auth/accept-invite', { token: await emailToken(email), name: `${role} ${unique('p')}`, password: PASSWORD }).expect(200);
+  await c.post('/auth/accept-invite', { token: tokenFrom(sent.inviteUrl), name: `${role} ${unique('p')}`, password: PASSWORD }).expect(200);
   await c.refresh();
   const me = (await c.get('/auth/me').expect(200)).body;
   return { c, email, userId: me.user.id };

@@ -13,7 +13,7 @@ if (!new URL(url).pathname.endsWith('_test')) throw new Error('For safety, the t
 
 const env = {
   ...process.env, NODE_ENV: 'test', DATABASE_URL: url, APP_SECRET: 'test-secret-test-secret-test-secret-1234',
-  APP_URL: 'http://localhost:5173', SMTP_HOST: '', VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '', OUTBOX_DIR: fileURLToPath(new URL('../var/test-outbox/', import.meta.url)),
+  APP_URL: 'http://localhost:5173', ALLOW_SIGNUP: 'true', VAPID_PUBLIC_KEY: '', VAPID_PRIVATE_KEY: '',
 };
 const vitest = path.join(path.dirname(createRequire(import.meta.url).resolve('vitest/package.json')), 'vitest.mjs');
 const r = spawnSync(process.execPath, [vitest, 'run', ...process.argv.slice(2)], { env, stdio: 'inherit', cwd: fileURLToPath(new URL('..', import.meta.url)) });

@@ -4,7 +4,7 @@ import { api } from './lib/api.js';
 import { SessionContext } from './lib/session.js';
 import { Loading, ErrorState, Empty } from './components/ui.jsx';
 import Layout from './components/Layout.jsx';
-import { Login, Signup, Verify, Forgot, Reset, Invite } from './pages/Auth.jsx';
+import { Login, Signup, Reset, Invite } from './pages/Auth.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Leads from './pages/Leads.jsx';
 import LeadDetail from './pages/LeadDetail.jsx';
@@ -24,10 +24,8 @@ function Gate() {
   if (me.isError && me.data === undefined) return <div className="mx-auto mt-20 max-w-md"><ErrorState error={me.error} retry={() => me.refetch()} /></div>;
   return (
     <Routes>
-      <Route path="/verify" element={<Verify />} />
       <Route path="/reset" element={<Reset />} />
       <Route path="/invite" element={<Invite />} />
-      <Route path="/forgot" element={<Forgot />} />
       {signedOut ? (
         <>
           <Route path="/login" element={<Login />} />

@@ -149,3 +149,24 @@ export const Pager = ({ page, pageSize, total, onPage }) => total > pageSize && 
     <Button small disabled={page * pageSize >= total} onClick={() => onPage(page + 1)}>Next</Button>
   </div>
 );
+
+export function CopyLink({ url, note }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+    } catch {
+      setCopied(false); // the link stays selectable in the box
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <p className="text-sm text-slate-600">{note}</p>
+      <div className="flex gap-2">
+        <input className="input min-w-0 flex-1" aria-label="Link to share" readOnly value={url} onFocus={(e) => e.target.select()} />
+        <Button onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>
+      </div>
+    </div>
+  );
+}

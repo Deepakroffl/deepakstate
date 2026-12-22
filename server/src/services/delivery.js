@@ -1,18 +1,11 @@
 import * as webpush from 'web-push';
 import { config } from '../config.js';
 import { prisma } from '../db.js';
-import { sendMail } from '../lib/mailer.js';
 import { logError } from '../lib/errors.js';
 
 if (config.vapid) webpush.setVapidDetails(config.vapid.subject, config.vapid.publicKey, config.vapid.privateKey);
 
 const MAX_ATTEMPTS = 5;
-
-async function email(n, user) {
-  if (n.emailStatus !== 'PENDING') return n.emailStatus;
-  const res = await sendMail({ to: user.email, subject: `DeepakState: ${n.title}`, text: `${n.body}\n\n${config.appUrl}${n.link ?? ''}` });
-  return res.delivered ? 'SENT' : 'NOT_CONFIGURED';
-}
 
 async function push(n) {
   if (n.pushStatus !== 'PENDING') return n.pushStatus;
@@ -37,22 +30,22 @@ async function push(n) {
   return sent ? 'SENT' : 'SKIPPED';
 }
 
-/** Sends pending email/push. Rows are leased with SKIP LOCKED so parallel workers do not double-send. */
+/** Sends pending browser push. Rows are leased with SKIP LOCKED so parallel workers do not double-send. */
 export async function deliverPending(now = new Date(), limit = 50) {
   const lease = new Date(now.getTime() + 5 * 60_000);
   const claimed = await prisma.$queryRaw`
     UPDATE "Notification" SET attempts = attempts + 1, "deliverAfter" = ${lease}::timestamp
     WHERE id IN (
       SELECT id FROM "Notification"
-      WHERE ("emailStatus" = 'PENDING' OR "pushStatus" = 'PENDING') AND "deliverAfter" <= ${now}::timestamp
+      WHERE "pushStatus" = 'PENDING' AND "deliverAfter" <= ${now}::timestamp
       ORDER BY "createdAt" LIMIT ${limit} FOR UPDATE SKIP LOCKED)
     RETURNING id`;
   for (const { id } of claimed) {
     const n = await prisma.notification.findUnique({ where: { id } });
     const member = await prisma.membership.findUnique({
-      where: { workspaceId_userId: { workspaceId: n.workspaceId, userId: n.userId } }, include: { user: true },
+      where: { workspaceId_userId: { workspaceId: n.workspaceId, userId: n.userId } }, 
     });
-    for (const [field, send] of [['emailStatus', () => email(n, member.user)], ['pushStatus', () => push(n)]]) {
+    for (const [field, send] of [['pushStatus', () => push(n)]]) {
       let status;
       try {
         status = member?.active ? await send() : 'SKIPPED';

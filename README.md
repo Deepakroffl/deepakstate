@@ -8,7 +8,7 @@ PostgreSQL, Express, React and Node, in JavaScript.
 Needs Node 22+, and Docker or your own PostgreSQL 16.
 
 ```bash
-docker compose up -d                 # PostgreSQL (with a test database) and Mailpit
+docker compose up -d db              # PostgreSQL (with a test database)
 cp .env.example .env                 # then set APP_SECRET
 npm install
 npm run db:generate -w server        # generate the Prisma client
@@ -21,7 +21,9 @@ Generate a secret with `node -e "console.log(require('crypto').randomBytes(48).t
 
 Without Docker, create the `deepakstate` and `deepakstate_test` databases yourself and set the two URLs in `.env`.
 
-**Email in development:** with `SMTP_HOST` empty, nothing is sent. Read verification, invite and reset links with `npm run outbox`. To use Mailpit instead, set `SMTP_HOST=localhost`, `SMTP_PORT=1025` and open http://localhost:8025.
+**No email is used.** Invitations and password resets are links that an owner or admin copies from the Team screen and sends themselves. If the owner is locked out, run `npm run reset-link -- owner@example.com` against that database.
+
+**Sign-up** works for the first person only, unless `ALLOW_SIGNUP=true`. After `npm run db:seed` a workspace already exists, so sign-up is closed.
 
 **Demo data:** sign in as `owner@demo.invalid`, `manager@demo.invalid`, `agent1@demo.invalid` or `agent2@demo.invalid`. The seed prints a random password, or uses `SEED_PASSWORD`. It refuses to run with `NODE_ENV=production`.
 
@@ -35,7 +37,9 @@ Without Docker, create the `deepakstate` and `deepakstate_test` databases yourse
 | `NODE_ENV` | production | Set to `production` when deployed |
 | `PORT` | no | API port, default 4000 |
 | `TRUST_PROXY` | behind a proxy | Number of reverse proxies, needed for correct rate limiting |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | yes in production | Outgoing email |
+| `ALLOW_SIGNUP` | no | `true` lets anyone create a workspace. Default `false` |
+| `RUN_WORKER_IN_API` | no | `true` runs background jobs inside `npm start` |
+| `DB_POOL_MAX` | no | Connections per pool, default 15 |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | no | Browser push |
 | `TEST_DATABASE_URL` | for tests | Name must end in `_test`; **wiped on every run** |
 
@@ -51,7 +55,7 @@ Without Docker, create the `deepakstate` and `deepakstate_test` databases yourse
 | `npm run worker` | Reminders, notifications and import processing |
 | `npm run db:deploy` | Apply committed migrations (production) |
 | `npm run db:migrate` | Create a new migration after a schema change (`prisma migrate dev`) |
-| `npm run outbox` | Show development emails |
+| `npm run reset-link -- <email>` | Print a password reset link |
 
 ## Architecture
 
@@ -68,7 +72,7 @@ docs/     integrations and the Google Sheets script
 - **Two processes, one database.** Without the worker, reminders are not sent and imports stay queued.
 - **Durable work.** Reminders, notifications and import rows are database records. The worker sweeps them every minute, so a restart does not lose them. `LISTEN/NOTIFY` makes imports and in-app alerts quicker.
 - **Sessions** are server-side, in an HttpOnly cookie, with CSRF tokens and origin checks. No tokens in browser local storage.
-- **Secrets:** passwords use Argon2id. Session and email tokens are stored as hashes. A webhook secret is derived from `APP_SECRET`; only a salt and hash are stored.
+- **Secrets:** passwords use Argon2id. Session and link tokens are stored as hashes. A webhook secret is derived from `APP_SECRET`; only a salt and hash are stored.
 
 ### Who sees what
 | Role | Scope |
@@ -81,11 +85,11 @@ The API enforces this on every request.
 
 ## Features
 
-- Sign-up with email verification, password reset, invitations, roles, multiple workspaces
+- Sign-up (first owner), invite links, password reset links, roles, multiple workspaces
 - Projects and members; automatic assignment to the eligible member with the fewest open leads in the project, with optional capacity
 - Lead list with search, filters, bulk actions; timeline, notes, contact attempts, stages, attribution (first and later touches)
 - CSV/XLSX import with column mapping, preview, duplicate handling and error report (5 MB, 5,000 rows)
-- Follow-ups and site visits with reminders, overdue escalation, quiet hours, in-app, email and push notifications
+- Follow-ups and site visits with reminders, overdue escalation, quiet hours, in-app and push notifications
 - Dashboard, reports, CSV export, audit log, inbound lead API
 
 ## Behaviour to know
@@ -95,12 +99,14 @@ The API enforces this on every request.
 - Ad spend is not recorded, so there is no cost per lead, ROI or ROAS.
 - Response and contact figures only reflect what the team logs.
 - Changing a lead to "Visit scheduled" does not create reminders. Schedule a site-visit follow-up for those.
-- Quiet hours (default 21:00 to 08:00) delay email and push, **including a 1-hour visit reminder**. Adjust them in Settings.
+- Quiet hours (default 21:00 to 08:00) delay push, **including a 1-hour visit reminder**. Adjust them in Settings.
 - Only owners and admins can import. Agents cannot create leads.
 
 ## Integrations needing credentials
 
-See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). SMTP, browser push, the Google Sheets script and any lead-ad source need your own accounts. No native Meta or Google Ads connector is built.
+For free hosting step by step, see [HOSTING-FREE.md](HOSTING-FREE.md).
+
+See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Browser push, the Google Sheets script and any lead-ad source need your own accounts. No native Meta or Google Ads connector is built.
 
 ## Deployment
 
@@ -110,7 +116,7 @@ See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). SMTP, browser push, the Google
 4. Run `npm start` and `npm run worker` as two supervised processes.
 5. Put them behind HTTPS with WebSocket support for `/socket.io`, and set `TRUST_PROXY`.
 
-The first person to use the app signs up and creates the workspace. Sign-up is open to anyone who can reach the app, so restrict access at the proxy if that is not wanted.
+Sign up as soon as it is live: the first person to do so creates the workspace, and sign-up then closes.
 
 - Run one API instance. Rate limits are held in memory and Socket.IO has no multi-node adapter.
 - Keep `server` dev dependencies out of the runtime image if you build one; no Dockerfile is included.
@@ -131,4 +137,4 @@ Re-run the audit before deploying and plan the pg-boss and Prisma major upgrades
 
 ## Not verified
 
-These were not run while building: `docker compose up`, `npm run db:migrate`, real SMTP delivery, real browser push, the Google Sheets script against Google, and a deployment behind TLS.
+These were not run while building: `docker compose up`, `npm run db:migrate`, real browser push, the Google Sheets script against Google, and a deployment behind TLS.

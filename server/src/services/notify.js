@@ -2,7 +2,6 @@ import { DateTime } from 'luxon';
 
 export const CATEGORIES = ['ASSIGNMENT', 'FOLLOWUP', 'VISIT', 'ESCALATION', 'TEAM'];
 export const DEFAULT_PREFS = {
-  email: Object.fromEntries(CATEGORIES.map((c) => [c, true])),
   push: Object.fromEntries(CATEGORIES.map((c) => [c, true])),
   quietStart: '21:00',
   quietEnd: '08:00',
@@ -10,14 +9,13 @@ export const DEFAULT_PREFS = {
 
 export function mergePrefs(p = {}) {
   return {
-    email: { ...DEFAULT_PREFS.email, ...p.email },
     push: { ...DEFAULT_PREFS.push, ...p.push },
     quietStart: p.quietStart ?? DEFAULT_PREFS.quietStart,
     quietEnd: p.quietEnd ?? DEFAULT_PREFS.quietEnd,
   };
 }
 
-/** Earliest time email/push may go out, given quiet hours in the workspace timezone. */
+/** Earliest time push may go out, given quiet hours in the workspace timezone. */
 export function afterQuietHours(now, prefs, zone) {
   const { quietStart, quietEnd } = prefs;
   if (!quietStart || !quietEnd || quietStart === quietEnd) return now;
@@ -32,7 +30,7 @@ export function afterQuietHours(now, prefs, zone) {
 }
 
 /**
- * Stores an in-app notification (always) and schedules email/push per preferences.
+ * Stores an in-app notification (always) and schedules push per preferences.
  * `dedupeKey` makes it idempotent. pg_notify is delivered only if the transaction commits.
  */
 export async function notify(db, { workspaceId, userId, category, title, body, link = null, leadId = null, dedupeKey }) {
@@ -46,7 +44,7 @@ export async function notify(db, { workspaceId, userId, category, title, body, l
   const res = await db.notification.createMany({
     data: [{
       workspaceId, userId, category, title, body, link, leadId, dedupeKey: key,
-      emailStatus: prefs.email[category] ? 'PENDING' : 'SKIPPED',
+      emailStatus: 'SKIPPED',
       pushStatus: prefs.push[category] ? 'PENDING' : 'SKIPPED',
       deliverAfter: afterQuietHours(new Date(), prefs, membership.workspace.timezone),
     }],

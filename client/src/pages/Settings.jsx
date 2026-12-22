@@ -44,22 +44,20 @@ function Preferences() {
       <Query q={q}>
         {(p) => (
           <div className="space-y-3">
-            {!p.configured.email && <Notice tone="amber">Email delivery is not configured on this server. In-app notifications still work.</Notice>}
             <PushOptIn />
             <ActionForm
               action={(v) => api.put('/notifications/preferences', {
-                email: Object.fromEntries(CATEGORIES.map(([c]) => [c, v[`email_${c}`] === 'on'])),
                 push: Object.fromEntries(CATEGORIES.map(([c]) => [c, v[`push_${c}`] === 'on'])),
                 quietStart: v.quietStart, quietEnd: v.quietEnd,
               })}
             >
-              <table className="w-full max-w-lg"><thead><tr><th className="th">Type</th><th className="th">Email</th><th className="th">Push</th></tr></thead>
-                <tbody>{CATEGORIES.map(([c, text]) => <tr key={c}><td className="td">{text}</td>{['email', 'push'].map((ch) => <td key={ch} className="td"><input type="checkbox" aria-label={`${text} by ${ch}`} name={`${ch}_${c}`} defaultChecked={p[ch][c]} /></td>)}</tr>)}</tbody></table>
+              <table className="w-full max-w-lg"><thead><tr><th className="th">Type</th><th className="th">Push</th></tr></thead>
+                <tbody>{CATEGORIES.map(([c, text]) => <tr key={c}><td className="td">{text}</td>{['push'].map((ch) => <td key={ch} className="td"><input type="checkbox" aria-label={`${text} by ${ch}`} name={`${ch}_${c}`} defaultChecked={p[ch][c]} /></td>)}</tr>)}</tbody></table>
               <div className="grid max-w-lg grid-cols-2 gap-3">
                 <Field label="Quiet hours from"><Input type="time" name="quietStart" defaultValue={p.quietStart} /></Field>
                 <Field label="Quiet hours to"><Input type="time" name="quietEnd" defaultValue={p.quietEnd} /></Field>
               </div>
-              <p className="text-xs text-slate-500">Quiet hours delay email and push only. In-app notifications are always recorded.</p>
+              <p className="text-xs text-slate-500">Quiet hours delay push only. In-app notifications are always recorded.</p>
             </ActionForm>
           </div>
         )}

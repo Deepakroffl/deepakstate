@@ -118,15 +118,14 @@ describe('follow-ups, visits and reminders', () => {
   });
 
   it('respects notification preferences and quiet hours, and is honest without a provider', async () => {
-    await agent.c.put('/notifications/preferences', { email: { ASSIGNMENT: false }, quietStart: '', quietEnd: '' }).expect(200);
+    await agent.c.put('/notifications/preferences', { push: { ASSIGNMENT: false }, quietStart: '', quietEnd: '' }).expect(200);
     const lead = await addLead(owner, p.id, { assigneeId: agent.userId });
     const n = await prisma.notification.findFirst({ where: { userId: agent.userId, leadId: lead } });
-    expect(n.emailStatus).toBe('SKIPPED');
-    await agent.c.put('/notifications/preferences', { email: { ASSIGNMENT: true } }).expect(200);
+    expect(n.pushStatus).toBe('SKIPPED');
+    await agent.c.put('/notifications/preferences', { push: { ASSIGNMENT: true } }).expect(200);
     const second = await addLead(owner, p.id, { assigneeId: agent.userId });
     while (await deliverPending(new Date(Date.now() + 1000)));
     const sent = await prisma.notification.findFirst({ where: { userId: agent.userId, leadId: second } });
-    expect(sent.emailStatus).toBe('NOT_CONFIGURED');
     expect(sent.pushStatus).toBe('NOT_CONFIGURED');
     const night = new Date('2026-12-22T18:00:00Z'); // 23:30 IST
     expect(afterQuietHours(night, mergePrefs(), 'Asia/Kolkata').toISOString()).toBe('2026-12-23T02:30:00.000Z');

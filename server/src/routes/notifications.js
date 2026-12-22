@@ -4,7 +4,6 @@ import { prisma } from '../db.js';
 import { badRequest, parse } from '../lib/errors.js';
 import { mergePrefs, CATEGORIES } from '../services/notify.js';
 import { config } from '../config.js';
-import { emailConfigured } from '../lib/mailer.js';
 
 const router = Router();
 const mine = (req) => ({ userId: req.ctx.userId, workspaceId: req.ctx.workspaceId });
@@ -14,7 +13,7 @@ router.get('/', async (req, res) => {
   const [items, unread, total] = await Promise.all([
     prisma.notification.findMany({
       where: mine(req), orderBy: { createdAt: 'desc' }, skip: (q.page - 1) * 30, take: 30,
-      select: { id: true, category: true, title: true, body: true, link: true, readAt: true, createdAt: true, emailStatus: true, pushStatus: true },
+      select: { id: true, category: true, title: true, body: true, link: true, readAt: true, createdAt: true, pushStatus: true },
     }),
     prisma.notification.count({ where: { ...mine(req), readAt: null } }),
     prisma.notification.count({ where: mine(req) }),
@@ -35,11 +34,11 @@ router.post('/:id/read', async (req, res) => {
 const time = z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), z.literal('')]);
 
 router.get('/preferences', (req, res) => {
-  res.json({ ...mergePrefs(req.ctx.membership.preferences), configured: { email: emailConfigured(), push: Boolean(config.vapid) } });
+  res.json({ ...mergePrefs(req.ctx.membership.preferences), configured: { push: Boolean(config.vapid) } });
 });
 
 router.put('/preferences', async (req, res) => {
-  const body = parse(z.object({ email: z.partialRecord(z.enum(CATEGORIES), z.boolean()), push: z.partialRecord(z.enum(CATEGORIES), z.boolean()), quietStart: time, quietEnd: time }).partial(), req.body);
+  const body = parse(z.object({ push: z.partialRecord(z.enum(CATEGORIES), z.boolean()), quietStart: time, quietEnd: time }).partial(), req.body);
   await prisma.membership.update({ where: { id: req.ctx.membership.id }, data: { preferences: mergePrefs({ ...req.ctx.membership.preferences, ...body }) } });
   res.json({ ok: true });
 });

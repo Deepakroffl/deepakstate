@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { fmt, label } from '../lib/format.js';
 import { useSession } from '../lib/session.js';
-import { ActionForm, Badge, Button, Confirm, Field, Input, Modal, Notice, PageHeader, Query, Select } from '../components/ui.jsx';
+import { ActionForm, Badge, Button, Confirm, CopyLink, Field, Input, Modal, PageHeader, Query, Select } from '../components/ui.jsx';
 import { useProjects, useTeam, projectOptions } from './Leads.jsx';
 
 function Member({ m }) {
   const { isAdmin, role, user, zone } = useSession();
   const [removing, setRemoving] = useState(false);
+  const [resetUrl, setResetUrl] = useState('');
+  const [resetError, setResetError] = useState('');
   const editable = isAdmin && m.active && m.role !== 'OWNER' && m.userId !== user.id && (m.role !== 'ADMIN' || role === 'OWNER');
   return (
     <li className="card flex flex-wrap items-center justify-between gap-2" data-zone={zone}>
@@ -19,8 +21,16 @@ function Member({ m }) {
           </ActionForm>
         ) : <Badge tone="blue">{label(m.role)}</Badge>}
         {role === 'OWNER' && m.active && m.userId !== user.id && <Confirm trigger="Make owner" title={`Transfer ownership to ${m.name}?`} message="You will become an admin." confirm="Transfer ownership" action={async () => { await api.post(`/team/${m.userId}/transfer-ownership`); window.location.reload(); }} />}
+        {editable && <Button small onClick={async () => {
+          setResetError('');
+          try { setResetUrl((await api.post(`/team/${m.userId}/reset-link`)).resetUrl); } catch (e) { setResetError(e.message); }
+        }}>Password reset link</Button>}
         {editable && <Button small variant="danger" onClick={() => setRemoving(true)}>Remove</Button>}
       </div>
+      {resetError && <p role="alert" className="w-full text-sm text-red-700">{resetError}</p>}
+      <Modal open={Boolean(resetUrl)} onClose={() => setResetUrl('')} title={`Reset link for ${m.name}`}>
+        {resetUrl && <CopyLink url={resetUrl} note="Send this privately to them only. It works once and expires in 1 hour." />}
+      </Modal>
       <Modal open={removing} onClose={() => setRemoving(false)} title={`Remove ${m.name}?`} description="They lose access immediately. Lead history is kept.">
         {removing && (
           <ActionForm submit="Remove from workspace" variant="danger" onDone={() => setRemoving(false)} action={(v) => api.post(`/team/${m.userId}/deactivate`, v)}>
@@ -36,7 +46,7 @@ export default function Team() {
   const { isAdmin, role, zone } = useSession();
   const q = useTeam();
   const projects = useProjects();
-  const [result, setResult] = useState('');
+  const [inviteUrl, setInviteUrl] = useState('');
   return (
     <>
       <PageHeader title="Team" />
@@ -44,7 +54,7 @@ export default function Team() {
         <section className="card mb-4">
           <h2 className="mb-2 font-semibold">Invite a team member</h2>
           <ActionForm
-            submit="Send invitation" resetOnDone onDone={(d) => setResult(d.message)}
+            submit="Create invite link" resetOnDone onDone={(d) => setInviteUrl(d.inviteUrl)}
             action={(v) => api.post('/team/invitations', { email: v.email, role: v.role, projectIds: v.projectId ? [v.projectId] : [] })}
           >
             <div className="grid gap-3 sm:grid-cols-3">
@@ -53,7 +63,7 @@ export default function Team() {
               <Field label="Add to project"><Select name="projectId" placeholder="Later" options={projectOptions(projects)} /></Field>
             </div>
           </ActionForm>
-          {result && <div className="mt-2"><Notice>{result}</Notice></div>}
+          {inviteUrl && <div className="mt-2"><CopyLink url={inviteUrl} note="Send this to the person you invited. It works once and expires in 7 days." /></div>}
         </section>
       )}
       <Query q={q}>

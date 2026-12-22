@@ -3,3 +3,4 @@ dist/
 .env
 server/var/
 *.log
+supabase-ca.crt

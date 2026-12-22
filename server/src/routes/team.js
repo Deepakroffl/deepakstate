@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { config } from '../config.js';
 import { prisma } from '../db.js';
 import { randomToken, sha256 } from '../lib/crypto.js';
-import { badRequest, conflict, forbidden, notFound, parse, logError } from '../lib/errors.js';
-import { sendMail, emailConfigured } from '../lib/mailer.js';
+import { badRequest, conflict, forbidden, notFound, parse } from '../lib/errors.js';
+import { createToken } from '../lib/tokens.js';
 import { requireRole, ADMINS } from '../middleware/auth.js';
 import { isAdmin, projectIdsFor } from '../services/access.js';
 import { audit } from '../services/audit.js';
@@ -60,21 +60,25 @@ router.post('/invitations', requireRole(...ADMINS), async (req, res) => {
     data: { workspaceId: ctx.workspaceId, email: body.email, role: body.role, projectIds: body.projectIds, tokenHash: sha256(token), invitedById: ctx.userId, expiresAt: new Date(Date.now() + 7 * 86400_000) },
   });
   await audit(prisma, ctx.workspaceId, ctx.userId, 'invitation.created', 'invitation', invite.id, { role: body.role });
-  let delivered = false;
-  try {
-    ({ delivered } = await sendMail({
-      to: body.email, subject: `Join ${ctx.workspace.name} on DeepakState`,
-      text: `${ctx.user.name} invited you to ${ctx.workspace.name}.\n\nAccept:\n${config.appUrl}/invite#token=${token}\n\nThe link expires in 7 days.`,
-    }));
-  } catch (e) {
-    logError('invite email', e);
+  // Returned once to the inviting admin to pass on. Only the hash is stored.
+  res.status(201).json({ id: invite.id, inviteUrl: `${config.appUrl}/invite#token=${token}` });
+});
+
+/**
+ * Stands in for "forgot password". A reset link gives control of the account, so it is limited:
+ * never for an owner, admins only by the owner, and never for someone who also belongs elsewhere.
+ */
+router.post('/:userId/reset-link', requireRole(...ADMINS), async (req, res) => {
+  const { ctx } = req;
+  const member = await prisma.membership.findFirst({ where: { workspaceId: ctx.workspaceId, userId: req.params.userId, active: true } });
+  if (!member) throw notFound('Member');
+  if (member.userId === ctx.userId || member.role === 'OWNER' || (member.role === 'ADMIN' && ctx.role !== 'OWNER')) throw forbidden('You cannot create a reset link for this person.');
+  if (await prisma.membership.count({ where: { userId: member.userId, workspaceId: { not: ctx.workspaceId } } })) {
+    throw forbidden('This person also belongs to another workspace, so a reset link cannot be created here.');
   }
-  res.status(201).json({
-    id: invite.id, delivered,
-    message: delivered ? 'Invitation emailed.' : emailConfigured()
-      ? 'Invitation saved, but the email could not be sent. Check SMTP settings and invite again.'
-      : 'Invitation created. Email is not configured, so it was NOT delivered; it is in the development outbox.',
-  });
+  const token = await createToken(member.userId, 'RESET_PASSWORD', 3600_000);
+  await audit(prisma, ctx.workspaceId, ctx.userId, 'member.reset_link_created', 'user', member.userId);
+  res.status(201).json({ resetUrl: `${config.appUrl}/reset#token=${token}` });
 });
 
 router.delete('/invitations/:id', requireRole(...ADMINS), async (req, res) => {

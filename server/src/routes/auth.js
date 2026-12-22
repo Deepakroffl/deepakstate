@@ -4,8 +4,8 @@ import { rateLimit } from 'express-rate-limit';
 import { config } from '../config.js';
 import { prisma } from '../db.js';
 import { hashPassword, verifyPassword, randomToken, sha256 } from '../lib/crypto.js';
-import { HttpError, badRequest, forbidden, parse, logError } from '../lib/errors.js';
-import { sendMail, emailConfigured } from '../lib/mailer.js';
+import { HttpError, badRequest, forbidden, parse } from '../lib/errors.js';
+import { consumeToken } from '../lib/tokens.js';
 import { issueCsrf, startSession, endSession, requireAuth } from '../middleware/auth.js';
 import { audit } from '../services/audit.js';
 import { notify, managersFor } from '../services/notify.js';
@@ -17,80 +17,34 @@ const token = z.string().min(20).max(200);
 
 const DUMMY_HASH = await hashPassword(randomToken());
 
-const HOUR = 3600_000;
-async function createToken(userId, purpose, ttl) {
-  const value = randomToken();
-  await prisma.userToken.updateMany({ where: { userId, purpose, usedAt: null }, data: { usedAt: new Date() } });
-  await prisma.userToken.create({ data: { userId, purpose, tokenHash: sha256(value), expiresAt: new Date(Date.now() + ttl) } });
-  return value;
-}
-
-async function consumeToken(value, purpose) {
-  const row = await prisma.userToken.findUnique({ where: { tokenHash: sha256(value) } });
-  if (!row || row.purpose !== purpose) throw badRequest('This link is invalid or has expired.');
-  const claimed = await prisma.userToken.updateMany({ where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
-  if (!claimed.count) throw badRequest('This link is invalid or has expired.');
-  return row.userId;
-}
-
-// Tokens travel in the URL fragment so they never reach server or proxy logs.
-async function mailSafely(message) {
-  try {
-    await sendMail(message);
-  } catch (e) {
-    logError('auth email', e);
-  }
-}
-
-const sendVerification = async (user) => mailSafely({
-  to: user.email, subject: 'Verify your DeepakState email',
-  text: `Hello ${user.name},\n\nVerify your email:\n${config.appUrl}/verify#token=${await createToken(user.id, 'VERIFY_EMAIL', 24 * HOUR)}\n\nThe link expires in 24 hours.`,
-});
-
 export function authRouter({ limit = 20 } = {}) {
   const router = Router();
   const limiter = rateLimit({
     windowMs: 15 * 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
     handler: (req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again in a few minutes.' } }),
   });
-  const emailNote = () => (emailConfigured()
-    ? 'Check your email for the next step.'
-    : 'Email is not configured on this server, so nothing was delivered. The message was saved to the development outbox (run: npm run outbox).');
-
   router.get('/csrf', (req, res) => res.json({ token: issueCsrf(res, req.sessionRecord?.tokenHash) }));
+
+  const signupOpen = async (db = prisma) => config.allowSignup || (await db.workspace.count()) === 0;
+
+  router.get('/signup-open', async (req, res) => res.json({ open: await signupOpen() }));
 
   router.post('/signup', limiter, async (req, res) => {
     const body = parse(z.object({ name, email, password, workspaceName: z.string().trim().min(2).max(100) }), req.body);
     const passwordHash = await hashPassword(body.password);
-    const existing = await prisma.user.findUnique({ where: { email: body.email } });
-    if (existing) {
-      // Same response as a new account, so sign-up cannot be used to discover who has one.
-      await mailSafely({ to: body.email, subject: 'You already have a DeepakState account', text: `Sign in or reset your password at ${config.appUrl}/forgot` });
-    } else {
-      const user = await prisma.$transaction(async (tx) => {
-        const u = await tx.user.create({ data: { email: body.email, name: body.name, passwordHash } });
-        const workspace = await tx.workspace.create({ data: { name: body.workspaceName } });
-        await tx.membership.create({ data: { workspaceId: workspace.id, userId: u.id, role: 'OWNER' } });
-        await audit(tx, workspace.id, u.id, 'workspace.created', 'workspace', workspace.id);
-        return u;
-      });
-      await sendVerification(user);
-    }
-    res.status(201).json({ message: emailNote() });
-  });
-
-  router.post('/verify', limiter, async (req, res) => {
-    const body = parse(z.object({ token }), req.body);
-    const userId = await consumeToken(body.token, 'VERIFY_EMAIL');
-    await prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
-    res.json({ message: 'Email verified. You can sign in now.' });
-  });
-
-  router.post('/resend-verification', limiter, async (req, res) => {
-    const body = parse(z.object({ email }), req.body);
-    const user = await prisma.user.findUnique({ where: { email: body.email } });
-    if (user && !user.emailVerifiedAt) await sendVerification(user);
-    res.json({ message: emailNote() });
+    const { user, workspace } = await prisma.$transaction(async (tx) => {
+      // Serialises sign-ups, so two people cannot both claim a fresh installation.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(81642)`;
+      if (!(await signupOpen(tx))) throw new HttpError(403, 'SIGNUP_CLOSED', 'Sign-up is closed. Ask your workspace owner for an invitation.');
+      if (await tx.user.findUnique({ where: { email: body.email } })) throw new HttpError(409, 'ACCOUNT_EXISTS', 'An account with this email already exists. Sign in instead.');
+      const u = await tx.user.create({ data: { email: body.email, name: body.name, passwordHash, emailVerifiedAt: new Date() } });
+      const w = await tx.workspace.create({ data: { name: body.workspaceName } });
+      await tx.membership.create({ data: { workspaceId: w.id, userId: u.id, role: 'OWNER' } });
+      await audit(tx, w.id, u.id, 'workspace.created', 'workspace', w.id);
+      return { user: u, workspace: w };
+    });
+    await startSession(req, res, user.id, workspace.id);
+    res.status(201).json({ ok: true });
   });
 
   router.post('/login', limiter, async (req, res) => {
@@ -101,7 +55,6 @@ export function authRouter({ limit = 20 } = {}) {
       if (user?.memberships[0]) await audit(prisma, user.memberships[0].workspaceId, user.id, 'auth.login_failed', 'user', user.id);
       throw new HttpError(401, 'BAD_CREDENTIALS', 'Email or password is incorrect.');
     }
-    if (!user.emailVerifiedAt) throw new HttpError(403, 'EMAIL_UNVERIFIED', 'Verify your email before signing in.');
     if (!user.memberships.length) throw forbidden('Your access has been removed. Ask a workspace admin for a new invitation.');
     await startSession(req, res, user.id, user.memberships[0].workspaceId);
     await audit(prisma, user.memberships[0].workspaceId, user.id, 'auth.login', 'user', user.id);
@@ -124,7 +77,7 @@ export function authRouter({ limit = 20 } = {}) {
         escalationMinutes: workspace.escalationMinutes, responseSlaMinutes: workspace.responseSlaMinutes,
       },
       workspaces: memberships.map((m) => ({ id: m.workspaceId, name: m.workspace.name, role: m.role })),
-      features: { email: emailConfigured(), push: Boolean(config.vapid), vapidPublicKey: config.vapid?.publicKey ?? null },
+      features: { push: Boolean(config.vapid), vapidPublicKey: config.vapid?.publicKey ?? null },
     });
   });
 
@@ -134,18 +87,6 @@ export function authRouter({ limit = 20 } = {}) {
     if (!m?.active) throw forbidden();
     await startSession(req, res, req.ctx.userId, body.workspaceId);
     res.json({ ok: true });
-  });
-
-  router.post('/forgot', limiter, async (req, res) => {
-    const body = parse(z.object({ email }), req.body);
-    const user = await prisma.user.findUnique({ where: { email: body.email } });
-    if (user) {
-      await mailSafely({
-        to: user.email, subject: 'Reset your DeepakState password',
-        text: `Reset your password:\n${config.appUrl}/reset#token=${await createToken(user.id, 'RESET_PASSWORD', HOUR)}\n\nThe link expires in 1 hour. Ignore this if you did not ask.`,
-      });
-    }
-    res.json({ message: emailNote() });
   });
 
   router.post('/reset', limiter, async (req, res) => {

@@ -15,7 +15,7 @@ const RETRY = { retryLimit: 5, retryDelay: 30, retryBackoff: true };
  * executes the jobs with retries; LISTEN only reduces latency.
  */
 export async function startWorker() {
-  const boss = new PgBoss({ connectionString: config.databaseUrl });
+  const boss = new PgBoss({ connectionString: config.databaseUrl, max: Math.min(config.dbPoolMax, 10) });
   boss.on('error', (e) => logError('pg-boss', e));
   await boss.start();
   for (const queue of ['sweep', 'reminder', 'import', 'deliver']) await boss.createQueue(queue);

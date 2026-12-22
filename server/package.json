@@ -11,7 +11,7 @@
     "db:migrate": "node --env-file-if-exists=../.env ../node_modules/prisma/build/index.js migrate dev",
     "db:deploy": "node --env-file-if-exists=../.env scripts/migrate.js",
     "db:seed": "node --env-file-if-exists=../.env prisma/seed.js",
-    "outbox": "node --env-file-if-exists=../.env scripts/outbox.js",
+    "reset-link": "node --env-file-if-exists=../.env scripts/reset-link.js",
     "test": "node scripts/test.js"
   },
   "dependencies": {
@@ -29,7 +29,6 @@
     "libphonenumber-js": "^1.13.19",
     "luxon": "^3.7.2",
     "multer": "^2.5.0",
-    "nodemailer": "^10.6.10",
     "pg": "^8.23.1",
     "pg-boss": "^10.4.2",
     "prisma": "^6.19.3",

@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import request from 'supertest';
+import { config } from '../src/config.js';
 import { createApp } from '../src/app.js';
-import { client, newWorkspace, invite, project, addLead, prisma, emailToken, unique, PASSWORD } from './helpers.js';
+import { client, newWorkspace, invite, project, addLead, prisma, tokenFrom, unique, PASSWORD } from './helpers.js';
 
 describe('accounts', () => {
-  it('signs up, verifies, creates a project, invites a member who can sign in', async () => {
+  it('signs up, creates a project, invites a member who can sign in', async () => {
     const owner = await newWorkspace();
     expect(owner.me.role).toBe('OWNER');
     const p = await project(owner);
@@ -14,26 +15,49 @@ describe('accounts', () => {
     expect((await again.get('/projects')).body.projects.map((x) => x.id)).toEqual([p.id]);
   });
 
-  it('refuses sign-in before the email is verified and does not reveal existing accounts', async () => {
-    const c = await client();
-    const email = `${unique()}@example.com`;
-    const body = { name: 'Some One', email, password: PASSWORD, workspaceName: 'Acme Homes' };
-    const first = await c.post('/auth/signup', body).expect(201);
-    const second = await c.post('/auth/signup', body).expect(201);
-    expect(second.body).toEqual(first.body);
-    expect(first.body.message).toMatch(/nothing was delivered/);
-    expect((await c.login(email)).body.error.code).toBe('EMAIL_UNVERIFIED');
-  });
-
-  it('resets a password once and ends old sessions', async () => {
+  it('lets a new owner sign in at once and refuses a duplicate account', async () => {
     const owner = await newWorkspace();
     const c = await client();
-    await c.post('/auth/forgot', { email: owner.email }).expect(200);
-    const token = await emailToken(owner.email);
+    expect((await c.login(owner.email)).status).toBe(200);
+    const again = await c.post('/auth/signup', { name: 'Some One', email: owner.email, password: PASSWORD, workspaceName: 'Acme Homes' });
+    expect(again.status).toBe(409);
+  });
+
+  it('closes sign-up after the first workspace unless allowed', async () => {
+    await newWorkspace();
+    config.allowSignup = false;
+    try {
+      const c = await client();
+      expect((await c.get('/auth/signup-open')).body.open).toBe(false);
+      const r = await c.post('/auth/signup', { name: 'Stranger', email: `${unique()}@example.com`, password: PASSWORD, workspaceName: 'Intruders' });
+      expect(r.body.error.code).toBe('SIGNUP_CLOSED');
+    } finally {
+      config.allowSignup = true;
+    }
+  });
+
+  it('lets an owner issue a single-use reset link that ends old sessions', async () => {
+    const owner = await newWorkspace();
+    const agent = await invite(owner, 'AGENT');
+    const { resetUrl } = (await owner.c.post(`/team/${agent.userId}/reset-link`, {}).expect(201)).body;
+    const c = await client();
+    const token = tokenFrom(resetUrl);
     await c.post('/auth/reset', { token, password: 'a-new-long-password' }).expect(200);
     await c.post('/auth/reset', { token, password: 'another-long-password' }).expect(400);
-    await owner.c.get('/auth/me').expect(401);
-    expect((await c.login(owner.email, 'a-new-long-password')).status).toBe(200);
+    await agent.c.get('/auth/me').expect(401);
+    expect((await c.login(agent.email, 'a-new-long-password')).status).toBe(200);
+  });
+
+  it('refuses reset links that would take over an owner or a shared account', async () => {
+    const a = await newWorkspace();
+    const b = await newWorkspace();
+    const admin = await invite(a, 'ADMIN');
+    const agent = await invite(a, 'AGENT');
+    await admin.c.post(`/team/${a.userId}/reset-link`, {}).expect(403);
+    await agent.c.post(`/team/${admin.userId}/reset-link`, {}).expect(403);
+    await b.c.post(`/team/${agent.userId}/reset-link`, {}).expect(404);
+    await prisma.membership.create({ data: { workspaceId: b.workspaceId, userId: agent.userId, role: 'AGENT' } });
+    await a.c.post(`/team/${agent.userId}/reset-link`, {}).expect(403);
   });
 
   it('requires a CSRF token and rejects a foreign origin', async () => {
