@@ -1,0 +1,44 @@
+{
+  "name": "@deepakstate/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../.env src/server.js",
+    "start": "node --env-file-if-exists=../.env src/server.js",
+    "worker": "node --env-file-if-exists=../.env src/worker.js",
+    "worker:dev": "node --watch --env-file-if-exists=../.env src/worker.js",
+    "db:generate": "node --env-file-if-exists=../.env ../node_modules/prisma/build/index.js generate",
+    "db:migrate": "node --env-file-if-exists=../.env ../node_modules/prisma/build/index.js migrate dev",
+    "db:deploy": "node --env-file-if-exists=../.env scripts/migrate.js",
+    "db:seed": "node --env-file-if-exists=../.env prisma/seed.js",
+    "outbox": "node --env-file-if-exists=../.env scripts/outbox.js",
+    "test": "node scripts/test.js"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^6.19.3",
+    "@prisma/client": "^6.19.3",
+    "argon2": "^0.45.3",
+    "cookie": "^0.7.2",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "csv-parse": "^7.0.3",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^7.5.1",
+    "helmet": "^9.0.0",
+    "libphonenumber-js": "^1.13.19",
+    "luxon": "^3.7.2",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.10",
+    "pg": "^8.23.1",
+    "pg-boss": "^10.4.2",
+    "prisma": "^6.19.3",
+    "socket.io": "^4.8.4",
+    "web-push": "^4.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2",
+    "vitest": "^3.2.7"
+  }
+}

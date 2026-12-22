@@ -1,0 +1,25 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-brand-50: #eef7f8;
+  --color-brand-100: #d5ebee;
+  --color-brand-600: #0f6b7f;
+  --color-brand-700: #0f4c5c;
+  --color-brand-900: #0b2f3a;
+}
+
+body { @apply bg-slate-50 text-slate-900 antialiased; }
+:focus-visible { outline: 3px solid #d97706; outline-offset: 2px; }
+
+@layer components {
+  .btn { @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply border-brand-700 bg-brand-700 text-white hover:bg-brand-900; }
+  .btn-secondary { @apply border-slate-300 bg-white text-slate-800 hover:bg-slate-100; }
+  .btn-danger { @apply border-red-700 bg-white text-red-700 hover:bg-red-50; }
+  .btn-sm { @apply min-h-8 px-2.5 text-xs; }
+  .input { @apply min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm; }
+  .card { @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm; }
+  .link { @apply font-medium text-brand-600 underline-offset-2 hover:underline; }
+  .th { @apply px-3 py-2 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase; }
+  .td { @apply px-3 py-2.5 align-top text-sm; }
+}

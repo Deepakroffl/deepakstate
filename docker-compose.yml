@@ -1,0 +1,21 @@
+# Local development services. The app itself runs with `npm run dev`.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: deepak
+      POSTGRES_PASSWORD: deepak
+      POSTGRES_DB: deepakstate
+    ports: ['127.0.0.1:5432:5432']
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docs/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U deepak -d deepakstate']
+      interval: 5s
+      retries: 10
+  mail:
+    image: axllent/mailpit
+    ports: ['127.0.0.1:1025:1025', '127.0.0.1:8025:8025']
+volumes:
+  pgdata:

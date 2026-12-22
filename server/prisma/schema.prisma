@@ -1,0 +1,500 @@
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  MANAGER
+  AGENT
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum Stage {
+  NEW
+  ATTEMPTED
+  CONTACTED
+  QUALIFIED
+  VISIT_SCHEDULED
+  VISIT_COMPLETED
+  NEGOTIATION
+  WON
+  LOST
+  NURTURE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum TaskType {
+  CALL
+  MESSAGE
+  EMAIL
+  SITE_VISIT
+  MEETING
+  OTHER
+}
+
+enum TaskStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum ReminderKind {
+  VISIT_24H
+  VISIT_1H
+  BEFORE_DUE
+  DUE
+  OVERDUE_ESCALATION
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+  CANCELLED
+}
+
+enum NotificationCategory {
+  ASSIGNMENT
+  FOLLOWUP
+  VISIT
+  ESCALATION
+  TEAM
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  SKIPPED
+  NOT_CONFIGURED
+  FAILED
+}
+
+enum ImportStatus {
+  UPLOADED
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum RowStatus {
+  PENDING
+  IMPORTED
+  UPDATED
+  SKIPPED
+  FAILED
+}
+
+enum TokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+model Workspace {
+  id                  String   @id @default(uuid())
+  name                String
+  timezone            String   @default("Asia/Kolkata")
+  reminderLeadMinutes Int      @default(15)
+  escalationMinutes   Int      @default(60)
+  responseSlaMinutes  Int      @default(30)
+  createdAt           DateTime @default(now())
+
+  memberships  Membership[]
+  projects     Project[]
+  leads        Lead[]
+  invitations  Invitation[]
+  followUps    FollowUp[]
+  imports      ImportJob[]
+  notifications Notification[]
+  auditLogs    AuditLog[]
+  credentials  ApiCredential[]
+}
+
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  name            String
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+
+  memberships       Membership[]
+  sessions          Session[]
+  tokens            UserToken[]
+  pushSubscriptions PushSubscription[]
+}
+
+model Membership {
+  id          String   @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        Role
+  active      Boolean  @default(true)
+  // Notification preferences: { email: {CATEGORY: bool}, push: {...}, quietStart, quietEnd }
+  preferences Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+model Session {
+  id          String   @id @default(uuid())
+  tokenHash   String   @unique
+  userId      String
+  workspaceId String
+  createdAt   DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  expiresAt   DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model UserToken {
+  id        String       @id @default(uuid())
+  userId    String
+  purpose   TokenPurpose
+  tokenHash String       @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Invitation {
+  id          String    @id @default(uuid())
+  workspaceId String
+  email       String
+  role        Role
+  projectIds  String[]
+  tokenHash   String    @unique
+  invitedById String
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, email])
+}
+
+model Project {
+  id            String        @id @default(uuid())
+  workspaceId   String
+  name          String
+  description   String?
+  location      String?
+  status        ProjectStatus @default(ACTIVE)
+  metadata      Json          @default("{}")
+  managerId     String?
+  autoAssign    Boolean       @default(true)
+  capacity      Int?
+  assignCounter Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members   ProjectMember[]
+  leads     Lead[]
+
+  @@unique([workspaceId, name])
+}
+
+model ProjectMember {
+  id           String  @id @default(uuid())
+  projectId    String
+  userId       String
+  receivesLeads Boolean @default(true)
+  // Round-robin pointer: the member assigned longest ago wins ties.
+  lastAssignedSeq Int  @default(0)
+  createdAt    DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model Lead {
+  id             String    @id @default(uuid())
+  workspaceId    String
+  projectId      String
+  name           String
+  phone          String?
+  phoneRaw       String?
+  email          String?
+  location       String?
+  sourcePlatform String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  utmTerm        String?
+  utmContent     String?
+  landingUrl     String?
+  externalLeadId String?
+  assigneeId     String?
+  priority       Priority  @default(MEDIUM)
+  stage          Stage     @default(NEW)
+  lostReason     String?
+  customFields   Json      @default("{}")
+  rawPayload     Json?
+  sourceReceivedAt DateTime
+  sourceDateRaw  String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  firstResponseAt  DateTime?
+  lastContactAt    DateTime?
+  contactedAt      DateTime?
+  qualifiedAt      DateTime?
+  visitScheduledAt DateTime?
+  visitCompletedAt DateTime?
+  closedAt         DateTime?
+  nextFollowUpAt   DateTime?
+  nextVisitAt      DateTime?
+  archivedAt       DateTime?
+
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project     Project             @relation(fields: [projectId], references: [id])
+  touchpoints Touchpoint[]
+  activities  Activity[]
+  assignments AssignmentHistory[]
+  followUps   FollowUp[]
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, stage])
+  @@index([projectId, phone])
+  @@index([assigneeId, stage])
+  @@index([workspaceId, nextFollowUpAt])
+}
+
+model Touchpoint {
+  id             String   @id @default(uuid())
+  leadId         String
+  isFirst        Boolean  @default(false)
+  sourcePlatform String?
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  utmTerm        String?
+  utmContent     String?
+  landingUrl     String?
+  externalLeadId String?
+  payload        Json?
+  occurredAt     DateTime
+  createdAt      DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+model Activity {
+  id        String   @id @default(uuid())
+  leadId    String
+  actorId   String?
+  type      String
+  data      Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, createdAt])
+}
+
+model AssignmentHistory {
+  id         String   @id @default(uuid())
+  leadId     String
+  fromUserId String?
+  toUserId   String?
+  changedById String?
+  reason     String
+  createdAt  DateTime @default(now())
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+}
+
+model FollowUp {
+  id           String     @id @default(uuid())
+  workspaceId  String
+  leadId       String
+  projectId    String
+  type         TaskType
+  assigneeId   String?
+  dueAt        DateTime
+  priority     Priority   @default(MEDIUM)
+  notes        String?
+  status       TaskStatus @default(SCHEDULED)
+  outcome      String?
+  completedAt  DateTime?
+  createdById  String
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  lead      Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  reminders Reminder[]
+
+  @@index([workspaceId, status, dueAt])
+  @@index([assigneeId, status, dueAt])
+  @@index([leadId])
+}
+
+model Reminder {
+  id         String         @id @default(uuid())
+  followUpId String
+  kind       ReminderKind
+  fireAt     DateTime
+  dueSnapshot DateTime
+  status     ReminderStatus @default(PENDING)
+  sentAt     DateTime?
+
+  followUp FollowUp @relation(fields: [followUpId], references: [id], onDelete: Cascade)
+
+  @@unique([followUpId, kind, dueSnapshot])
+  @@index([status, fireAt])
+}
+
+model Notification {
+  id            String               @id @default(uuid())
+  workspaceId   String
+  userId        String
+  category      NotificationCategory
+  title         String
+  body          String
+  link          String?
+  leadId        String?
+  dedupeKey     String               @unique
+  readAt        DateTime?
+  createdAt     DateTime             @default(now())
+  emailStatus   DeliveryStatus       @default(PENDING)
+  pushStatus    DeliveryStatus       @default(PENDING)
+  deliverAfter  DateTime             @default(now())
+  attempts      Int                  @default(0)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, workspaceId, createdAt])
+  @@index([emailStatus, deliverAfter])
+  @@index([pushStatus, deliverAfter])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ImportJob {
+  id              String       @id @default(uuid())
+  workspaceId     String
+  createdById     String
+  fileName        String
+  status          ImportStatus @default(UPLOADED)
+  headers         Json
+  mapping         Json?
+  timezone        String?
+  defaultProjectId String?
+  duplicateAction String?
+  totalRows       Int          @default(0)
+  imported        Int          @default(0)
+  updated         Int          @default(0)
+  skipped         Int          @default(0)
+  failed          Int          @default(0)
+  error           String?
+  createdAt       DateTime     @default(now())
+  completedAt     DateTime?
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  rows      ImportRow[]
+
+  @@index([workspaceId, createdAt])
+}
+
+model ImportRow {
+  id        String    @id @default(uuid())
+  jobId     String
+  rowNumber Int
+  raw       Json
+  status    RowStatus @default(PENDING)
+  message   String?
+  leadId    String?
+
+  job ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, rowNumber])
+}
+
+model ApiCredential {
+  id          String    @id @default(uuid())
+  workspaceId String
+  name        String
+  projectId   String
+  salt        String
+  secretHash  String
+  createdById String
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+
+  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requests  InboundRequest[]
+}
+
+model InboundRequest {
+  id             String   @id @default(uuid())
+  credentialId   String
+  idempotencyKey String
+  leadId         String?
+  response       Json?
+  createdAt      DateTime @default(now())
+
+  credential ApiCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, idempotencyKey])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  workspaceId String
+  actorId     String?
+  action      String
+  targetType  String?
+  targetId    String?
+  meta        Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
